@@ -1,0 +1,8 @@
+/// <reference types="vite/client" />
+
+interface Window {
+  dataLayer?: Array<Record<string, unknown>>
+  MeetingsEmbed?: {
+    load: () => void
+  }
+}
