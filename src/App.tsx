@@ -1,167 +1,62 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import { pushDataLayerEvent } from './lib/analytics'
+import {
+  DEFAULT_FORM_STATE,
+  QUALIFIED_SUCCESS_MESSAGE,
+  UNQUALIFIED_SUCCESS_MESSAGE,
+  getFirstErrorField,
+  getOrderVolumeLabel,
+  isQualifiedLead,
+  validateDemoForm,
+  type FormErrors,
+  type FormState,
+  type OrderVolumeOption,
+} from './lib/demoForm'
+import { HUBSPOT_EMBED_URL, loadHubSpotMeetings } from './lib/hubspotMeetings'
 
-type OrderVolumeOption = '0-5000' | '5000+'
-
-type FormState = {
-  firstName: string
-  lastName: string
-  email: string
-  phone: string
-  orderVolume: OrderVolumeOption | ''
-}
-
-type FormErrors = Partial<Record<keyof FormState, string>>
-
-declare global {
-  interface Window {
-    dataLayer?: Array<Record<string, unknown>>
-    MeetingsEmbed?: {
-      load: () => void
-    }
-  }
-}
-
-const HUBSPOT_EMBED_URL =
-  'https://meetings-eu1.hubspot.com/alec-mccullough/demo?embed=true'
-
-const personalEmailDomains = [
-  'gmail.com',
-  'yahoo.com',
-  'hotmail.com',
-  'outlook.com',
-  'aol.com',
-  'icloud.com',
-  'me.com',
-  'live.com',
-]
-
-const defaultState: FormState = {
-  firstName: '',
-  lastName: '',
-  email: '',
-  phone: '',
-  orderVolume: '',
-}
+const CUSTOMER_BRANDS = [
+  'Laura Geller',
+  'Cozy Earth',
+  'Jones Road Beauty',
+  'Underoutfit',
+  'Tushy',
+  'Groove Life',
+] as const
 
 const App: React.FC = () => {
-  const [formState, setFormState] = useState<FormState>(defaultState)
+  const [formState, setFormState] = useState<FormState>(DEFAULT_FORM_STATE)
   const [errors, setErrors] = useState<FormErrors>({})
   const [successMessage, setSuccessMessage] = useState<string>('')
   const [showCalendar, setShowCalendar] = useState(false)
-  const schedulerRef = useRef<HTMLDivElement | null>(null)
+  const schedulerRef = useRef<HTMLElement | null>(null)
+  const firstNameRef = useRef<HTMLInputElement | null>(null)
+  const lastNameRef = useRef<HTMLInputElement | null>(null)
+  const emailRef = useRef<HTMLInputElement | null>(null)
+  const phoneRef = useRef<HTMLInputElement | null>(null)
+  const orderVolumeRef = useRef<HTMLInputElement | null>(null)
 
   const orderVolumeLabel = useMemo(
-    () =>
-      formState.orderVolume === '5000+'
-        ? '5,000+ orders/month'
-        : formState.orderVolume === '0-5000'
-          ? '0–5,000 orders/month'
-          : '',
+    () => getOrderVolumeLabel(formState.orderVolume),
     [formState.orderVolume],
   )
 
   useEffect(() => {
-    if (!showCalendar) return
-
-    const pushCalendarViewEvent = () => {
-      window.dataLayer = window.dataLayer || []
-      window.dataLayer.push({
-        event: 'hubspot_calendar_viewed',
-        orderVolume: orderVolumeLabel,
-      })
-    }
-
-    const existingScript = document.querySelector(
-      'script[data-hubspot-meetings="pdq-meetings-embed"]',
-    )
-
-    const initializeMeeting = () => {
-      const container = schedulerRef.current
-      if (!container) return
-
-      if (!container.getAttribute('data-src')) {
-        container.setAttribute('data-src', HUBSPOT_EMBED_URL)
-      }
-
-      if (window.MeetingsEmbed?.load) {
-        window.MeetingsEmbed.load()
-      }
-
-      pushCalendarViewEvent()
-    }
-
-    if (existingScript) {
-      initializeMeeting()
+    if (!showCalendar) {
       return
     }
 
-    const script = document.createElement('script')
-    script.src =
-      'https://static.hsappstatic.net/MeetingsEmbed/ex/MeetingsEmbedCode.js'
-    script.type = 'text/javascript'
-    script.async = true
-    script.defer = true
-    script.dataset.hubspotMeetings = 'pdq-meetings-embed'
-    script.onload = initializeMeeting
-    document.body.appendChild(script)
-  }, [showCalendar, orderVolumeLabel])
+    loadHubSpotMeetings(schedulerRef.current?.querySelector(
+      '.meetings-iframe-container',
+    ) ?? null)
 
-  const pushFormEvent = (eventName: string) => {
-    window.dataLayer = window.dataLayer || []
-    window.dataLayer.push({
-      event: eventName,
+    pushDataLayerEvent({
+      event: 'hubspot_calendar_viewed',
       orderVolume: orderVolumeLabel,
     })
-  }
+  }, [showCalendar, orderVolumeLabel])
 
-  const validateForm = (): FormErrors => {
-    const newErrors: FormErrors = {}
-
-    if (!formState.firstName.trim()) {
-      newErrors.firstName = 'First name is required.'
-    }
-
-    if (!formState.lastName.trim()) {
-      newErrors.lastName = 'Last name is required.'
-    }
-
-    if (!formState.email.trim()) {
-      newErrors.email = 'Work email is required.'
-    } else {
-      const email = formState.email.trim().toLowerCase()
-      const basicEmailRegex =
-        /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i
-      if (!basicEmailRegex.test(email)) {
-        newErrors.email = 'Please enter a valid work email.'
-      } else {
-        const domain = email.split('@')[1]
-        if (personalEmailDomains.includes(domain)) {
-          newErrors.email = 'Please enter a valid work email.'
-        }
-      }
-    }
-
-    if (!formState.phone.trim()) {
-      newErrors.phone = 'Phone number is required.'
-    } else {
-      const digitsOnly = formState.phone.replace(/\D/g, '')
-      if (digitsOnly.length < 10 || digitsOnly.length > 15) {
-        newErrors.phone = 'Please enter a valid phone number.'
-      }
-    }
-
-    if (!formState.orderVolume) {
-      newErrors.orderVolume = 'Please select a monthly order volume.'
-    }
-
-    return newErrors
-  }
-
-  const handleChange = (
-    field: keyof FormState,
-    value: string,
-  ) => {
+  const handleChange = (field: keyof FormState, value: string) => {
     setFormState((prev) => ({ ...prev, [field]: value }))
     setErrors((prev) => ({ ...prev, [field]: undefined }))
     setSuccessMessage('')
@@ -169,56 +64,89 @@ const App: React.FC = () => {
 
   const handleOrderVolumeChange = (value: OrderVolumeOption) => {
     handleChange('orderVolume', value)
-    if (value === '5000+') {
+    if (isQualifiedLead(value)) {
       setShowCalendar(true)
-      pushFormEvent('order_volume_qualified')
+      pushDataLayerEvent({
+        event: 'order_volume_qualified',
+        orderVolume: getOrderVolumeLabel(value),
+      })
     } else {
       setShowCalendar(false)
+    }
+  }
+
+  const focusFirstError = (validationErrors: FormErrors) => {
+    const firstErrorField = getFirstErrorField(validationErrors)
+    switch (firstErrorField) {
+      case 'firstName':
+        firstNameRef.current?.focus()
+        break
+      case 'lastName':
+        lastNameRef.current?.focus()
+        break
+      case 'email':
+        emailRef.current?.focus()
+        break
+      case 'phone':
+        phoneRef.current?.focus()
+        break
+      case 'orderVolume':
+        orderVolumeRef.current?.focus()
+        break
+      case null:
+        break
+      default: {
+        const exhaustive: never = firstErrorField
+        return exhaustive
+      }
     }
   }
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const validationErrors = validateForm()
+    const validationErrors = validateDemoForm(formState)
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
+      focusFirstError(validationErrors)
       return
     }
 
-    pushFormEvent('demo_form_submitted')
+    pushDataLayerEvent({
+      event: 'demo_form_submitted',
+      orderVolume: orderVolumeLabel,
+    })
 
-    if (formState.orderVolume === '0-5000') {
-      setSuccessMessage(
-        'Thanks for your interest! PDQ is purpose-built for brands processing over 5,000 monthly orders. We’ll reach out once your growth matches our platform capabilities.',
-      )
+    if (!isQualifiedLead(formState.orderVolume)) {
+      setSuccessMessage(UNQUALIFIED_SUCCESS_MESSAGE)
       setShowCalendar(false)
-    } else {
-      setSuccessMessage(
-        'You’re a perfect fit! Choose a time below to meet with the PDQ team.',
-      )
-      setShowCalendar(true)
-      setTimeout(() => {
-        schedulerRef.current?.scrollIntoView({ behavior: 'smooth' })
-      }, 150)
+      return
     }
+
+    setSuccessMessage(QUALIFIED_SUCCESS_MESSAGE)
+    setShowCalendar(true)
+    window.setTimeout(() => {
+      schedulerRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }, 150)
   }
 
   return (
     <div className="page">
+      <a className="skip-link" href="#demo-form">
+        Skip to demo form
+      </a>
       <div className="page__brand-bar" role="banner">
         <div className="page__brand-bar-inner">
           <a
             className="page__brand-link"
             href="https://www.prettydamnquick.com"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             <img
               className="page__brand-logo"
               src="/pdq-logo-wordmark.svg"
               alt="PrettyDamnQuick"
-              loading="lazy"
             />
           </a>
         </div>
@@ -240,41 +168,67 @@ const App: React.FC = () => {
       </header>
 
       <main className="content">
-        <section className="content__left" aria-label="Book a demo form">
-          <form className="demo-form" onSubmit={handleSubmit} noValidate>
+        <section className="content__left" aria-labelledby="demo-form-heading">
+          <h2 id="demo-form-heading" className="visually-hidden">
+            Book a demo
+          </h2>
+          <form
+            id="demo-form"
+            className="demo-form"
+            onSubmit={handleSubmit}
+            noValidate
+          >
             <div className="demo-form__row">
               <div className="demo-form__field">
                 <label htmlFor="firstName">First Name</label>
                 <input
+                  ref={firstNameRef}
                   id="firstName"
                   name="firstName"
                   type="text"
+                  autoComplete="given-name"
                   value={formState.firstName}
                   onChange={(event) =>
                     handleChange('firstName', event.target.value)
                   }
                   placeholder="Alex"
                   required
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.firstName)}
+                  aria-describedby={
+                    errors.firstName ? 'firstName-error' : undefined
+                  }
                 />
                 {errors.firstName && (
-                  <p className="demo-form__error">{errors.firstName}</p>
+                  <p id="firstName-error" className="demo-form__error">
+                    {errors.firstName}
+                  </p>
                 )}
               </div>
               <div className="demo-form__field">
                 <label htmlFor="lastName">Last Name</label>
                 <input
+                  ref={lastNameRef}
                   id="lastName"
                   name="lastName"
                   type="text"
+                  autoComplete="family-name"
                   value={formState.lastName}
                   onChange={(event) =>
                     handleChange('lastName', event.target.value)
                   }
                   placeholder="Rivera"
                   required
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.lastName)}
+                  aria-describedby={
+                    errors.lastName ? 'lastName-error' : undefined
+                  }
                 />
                 {errors.lastName && (
-                  <p className="demo-form__error">{errors.lastName}</p>
+                  <p id="lastName-error" className="demo-form__error">
+                    {errors.lastName}
+                  </p>
                 )}
               </div>
             </div>
@@ -282,40 +236,61 @@ const App: React.FC = () => {
             <div className="demo-form__field">
               <label htmlFor="email">Work Email</label>
               <input
+                ref={emailRef}
                 id="email"
                 name="email"
                 type="email"
+                autoComplete="email"
                 value={formState.email}
                 onChange={(event) => handleChange('email', event.target.value)}
                 placeholder="you@brand.com"
                 required
+                aria-required="true"
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? 'email-error' : undefined}
               />
               {errors.email && (
-                <p className="demo-form__error">{errors.email}</p>
+                <p id="email-error" className="demo-form__error">
+                  {errors.email}
+                </p>
               )}
             </div>
 
             <div className="demo-form__field">
               <label htmlFor="phone">Phone Number</label>
               <input
+                ref={phoneRef}
                 id="phone"
                 name="phone"
                 type="tel"
+                autoComplete="tel"
                 value={formState.phone}
                 onChange={(event) => handleChange('phone', event.target.value)}
                 placeholder="(555) 123-4567"
                 required
+                aria-required="true"
+                aria-invalid={Boolean(errors.phone)}
+                aria-describedby={errors.phone ? 'phone-error' : undefined}
               />
               {errors.phone && (
-                <p className="demo-form__error">{errors.phone}</p>
+                <p id="phone-error" className="demo-form__error">
+                  {errors.phone}
+                </p>
               )}
             </div>
 
-            <fieldset className="demo-form__field demo-form__field--fieldset">
+            <fieldset
+              className="demo-form__field demo-form__field--fieldset"
+              aria-invalid={Boolean(errors.orderVolume)}
+              aria-describedby={
+                errors.orderVolume ? 'orderVolume-error' : undefined
+              }
+            >
               <legend>Monthly Orders</legend>
               <div className="demo-form__radio-group">
                 <label className="demo-form__radio">
                   <input
+                    ref={orderVolumeRef}
                     type="radio"
                     name="orderVolume"
                     value="0-5000"
@@ -338,7 +313,9 @@ const App: React.FC = () => {
                 </label>
               </div>
               {errors.orderVolume && (
-                <p className="demo-form__error">{errors.orderVolume}</p>
+                <p id="orderVolume-error" className="demo-form__error">
+                  {errors.orderVolume}
+                </p>
               )}
             </fieldset>
 
@@ -375,7 +352,6 @@ const App: React.FC = () => {
             <img
               src="/pdq-hero-visual.svg"
               alt="PDQ personalizes checkout flows with segmented delivery options"
-              loading="lazy"
             />
             <figcaption>
               Checkout segmentation, personalization, and profit-aware delivery.
@@ -411,14 +387,7 @@ const App: React.FC = () => {
               Trusted by the fastest-growing Shopify Plus brands.
             </div>
             <div className="value-card__logos" aria-label="Customer logos">
-              {[
-                'Laura Geller',
-                'Cozy Earth',
-                'Jones Road Beauty',
-                'Underoutfit',
-                'Tushy',
-                'Groove Life',
-              ].map((brand) => (
+              {CUSTOMER_BRANDS.map((brand) => (
                 <div key={brand} className="value-card__logo-pill">
                   {brand}
                 </div>
@@ -432,7 +401,11 @@ const App: React.FC = () => {
         ref={schedulerRef}
         className={`scheduler ${showCalendar ? 'scheduler--visible' : ''}`}
         aria-hidden={!showCalendar}
+        aria-labelledby="scheduler-heading"
       >
+        <h2 id="scheduler-heading" className="visually-hidden">
+          Schedule a PDQ demo
+        </h2>
         {showCalendar ? (
           <div
             className="meetings-iframe-container"

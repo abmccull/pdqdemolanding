@@ -1,148 +1,125 @@
-# PDQ Demo Landing Page
+# PDQ demo landing page
 
-A modern, responsive landing page built with React, TypeScript, and Vite.
+This repository is a single-page React app for booking a PrettyDamnQuick (PDQ) product demo. Visitors read the checkout-optimization pitch, submit a short qualification form, and — if they report 5,000+ monthly orders — get a HubSpot Meetings scheduler.
 
-## Features
+The page is a Vite + React + TypeScript frontend. It has no backend, database, or authenticated API.
 
-- ⚡ Fast development with Vite
-- 🎨 Beautiful, modern UI with gradient designs
-- 📱 Fully responsive for all devices
-- ♿ Accessible components
-- 🎯 Type-safe with TypeScript
-- 🚀 Optimized production builds
+## What the page does
 
-## Getting Started
+1. Shows the PDQ brand bar, hero copy, and a two-column layout with the demo form and product value points.
+2. Validates the form in the browser:
+   - first name, last name, work email, phone, and monthly order volume are required
+   - personal email domains such as `gmail.com` and `yahoo.com` are rejected
+   - phone numbers must contain 10 to 15 digits
+3. Qualifies the lead from monthly order volume:
+   - `0–5,000 orders/month` shows a not-yet-fit message and keeps the scheduler hidden
+   - `5,000+ orders/month` shows the HubSpot Meetings embed
+4. Pushes analytics events onto `window.dataLayer` when that array exists or after the page creates it:
+   - `order_volume_qualified`
+   - `demo_form_submitted`
+   - `hubspot_calendar_viewed`
 
-### Prerequisites
+The form does **not** POST lead details to a server. Name, email, and phone stay in React state unless another script on the page reads them. Treat that as a product gap, documented in [`docs/AUDIT-2026-12.md`](docs/AUDIT-2026-12.md).
 
-- Node.js (version 16 or higher)
-- npm or yarn
+## Requirements
 
-### Installation
+- Node.js `>=22.22.2` (see [`.nvmrc`](.nvmrc) and `engines` in [`package.json`](package.json))
+- npm 10+
 
-1. Clone the repository:
+## Setup
+
 ```bash
 git clone https://github.com/abmccull/pdqdemolanding.git
 cd pdqdemolanding
-```
-
-2. Install dependencies:
-```bash
-npm install
-```
-
-3. Start the development server:
-```bash
+nvm use
+npm ci
 npm run dev
 ```
 
-4. Open your browser and navigate to `http://localhost:5173`
+The dev server defaults to [http://localhost:5173](http://localhost:5173).
 
-## Available Scripts
+Use `npm ci` in CI and whenever `package-lock.json` is present. Use `npm install` only when you intentionally change dependencies.
 
-- `npm run dev` - Start the development server
-- `npm run build` - Build for production
-- `npm run preview` - Preview the production build locally
-- `npm run lint` - Run ESLint to check code quality
+## Scripts
 
-## Project Structure
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the Vite dev server |
+| `npm run build` | Typecheck, then create a production build in `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm run lint` | Run ESLint with `--max-warnings 0` |
+| `npm run typecheck` | Run the app and Node TypeScript projects |
+| `npm test` | Run the Vitest suite once |
+| `npm run test:watch` | Run Vitest in watch mode |
+
+GitHub Actions runs install, lint, typecheck, test, and build on pushes to `main` and on pull requests. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## Project layout
 
 ```
 pdqdemolanding/
+├── .github/workflows/ci.yml   # CI: install, lint, typecheck, test, build
+├── docs/AUDIT-2026-12.md      # December 2026 repository health audit
+├── public/
+│   ├── pdq-hero-visual.svg
+│   └── pdq-logo-wordmark.svg
 ├── src/
-│   ├── components/
-│   │   ├── Hero.tsx          # Hero section component
-│   │   ├── Hero.css
-│   │   ├── Features.tsx      # Features grid component
-│   │   ├── Features.css
-│   │   ├── CallToAction.tsx  # CTA section with email form
-│   │   ├── CallToAction.css
-│   │   ├── Footer.tsx        # Footer component
-│   │   └── Footer.css
-│   ├── App.tsx              # Main app component
+│   ├── lib/
+│   │   ├── analytics.ts       # window.dataLayer helper
+│   │   ├── demoForm.ts        # validation and qualification rules
+│   │   └── hubspotMeetings.ts # HubSpot Meetings embed loader
+│   ├── test/setup.ts
+│   ├── App.tsx                # Page UI and form wiring
 │   ├── App.css
-│   ├── main.tsx             # Application entry point
-│   └── index.css            # Global styles
+│   ├── App.test.tsx
+│   ├── index.css
+│   └── main.tsx
 ├── index.html
 ├── package.json
 ├── tsconfig.json
+├── tsconfig.node.json
 ├── vite.config.ts
-└── README.md
+└── vitest.config.ts
 ```
 
-## Customization
+Core business rules live in `src/lib/demoForm.ts` so they can be unit-tested without rendering the page. `src/App.tsx` owns layout, field state, and when the scheduler is shown.
 
-### Colors
+## Form and scheduler behavior
 
-Edit the CSS variables in `src/index.css` to customize the color scheme:
+Qualification is based only on the monthly order volume radio group.
 
-```css
-:root {
-  --primary-color: #6366f1;
-  --primary-dark: #4f46e5;
-  --secondary-color: #8b5cf6;
-  /* ... more colors */
-}
-```
+- Selecting `5,000+ orders/month` currently reveals the scheduler immediately, even before submit.
+- Submitting a valid `5,000+` form shows the qualified success message and scrolls to the scheduler.
+- Submitting a valid `0–5,000` form shows the not-yet-fit message and hides the scheduler.
 
-### Content
+The HubSpot embed URL is:
 
-Update the content in the component files:
-- Hero section: `src/components/Hero.tsx`
-- Features: `src/components/Features.tsx`
-- Call to Action: `src/components/CallToAction.tsx`
-- Footer: `src/components/Footer.tsx`
+`https://meetings-eu1.hubspot.com/alec-mccullough/demo?embed=true`
 
-## Deployment
+The loader injects `https://static.hsappstatic.net/MeetingsEmbed/ex/MeetingsEmbedCode.js` the first time the scheduler is shown.
 
-### Build for Production
+## Editing copy and validation
+
+- Marketing copy, customer names, and the existing Laura Geller revenue sentence live in `src/App.tsx`. Do not add new customer claims, prices, or statistics unless they are supplied and verified.
+- Validation rules, personal email domains, and success messages live in `src/lib/demoForm.ts`. Update the matching tests in `src/lib/demoForm.test.ts` and `src/App.test.tsx` when those rules change.
+- Colors and layout live in `src/App.css` and `src/index.css`.
+
+## Production build
 
 ```bash
 npm run build
+npm run preview
 ```
 
-The build output will be in the `dist/` directory.
+`dist/` is the static output. This repository does not include a deploy workflow. Do not add production deploys from a health-pass change unless that work is requested separately.
 
-### Deploy to GitHub Pages
+## Known limitations
 
-1. Install gh-pages:
-```bash
-npm install --save-dev gh-pages
-```
-
-2. Add to `package.json`:
-```json
-"scripts": {
-  "predeploy": "npm run build",
-  "deploy": "gh-pages -d dist"
-}
-```
-
-3. Update `vite.config.ts`:
-```typescript
-export default defineConfig({
-  plugins: [react()],
-  base: '/pdqdemolanding/'
-})
-```
-
-4. Deploy:
-```bash
-npm run deploy
-```
-
-## Technologies Used
-
-- [React](https://react.dev/) - UI library
-- [TypeScript](https://www.typescriptlang.org/) - Type safety
-- [Vite](https://vitejs.dev/) - Build tool
-- [CSS3](https://developer.mozilla.org/en-US/docs/Web/CSS) - Styling
+- Lead capture is client-side only. Submitting the form does not send name, email, or phone to HubSpot, email, or any other store.
+- There is no privacy notice or consent copy on the form.
+- The HubSpot Meetings URL currently embedded on the page returned HTTP 404 during the December 2026 audit. See [`docs/AUDIT-2026-12.md`](docs/AUDIT-2026-12.md).
+- Vite 6 is the current supported toolchain in this repo. React 19, Vite 8, and ESLint 9 are available upstream and are listed as follow-up work in the audit.
 
 ## License
 
-MIT License - feel free to use this project for your own purposes.
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
+No license file is committed in this repository.
